@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>田尾怡心園 數位許願公園</title>
+  <script src="https://unpkg.com/three@0.147.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html { width: 100%; height: 100%; overflow: hidden; font-family: "Noto Sans TC", "PingFang TC", sans-serif; }
+    #canvas-container { width: 100%; height: 100%; cursor: grab; }
+    #canvas-container:active { cursor: grabbing; }
+
+    .header-panel {
+      position: absolute; top: 16px; left: 16px; z-index: 10;
+      background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px);
+      color: #1e293b; padding: 15px 20px; border-radius: 20px;
+      border: 2px solid rgba(255, 255, 255, 0.95); max-width: 340px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+    }
+    .header-panel h1 { font-size: 18px; color: #ea580c; margin-bottom: 6px; letter-spacing: 0.5px; }
+    .header-panel p { font-size: 12.5px; color: #475569; line-height: 1.5; }
+    .header-panel .highlight { color: #15803d; font-weight: 700; }
+    .stats { margin-top: 8px; font-size: 12px; font-weight: 700; color: #dc2626; }
+
+    .controls-panel {
+      position: absolute; top: 16px; right: 16px; z-index: 10;
+      display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+    }
+    .ctrl-btn {
+      background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(10px);
+      color: #1e293b; border: 2px solid rgba(255, 255, 255, 0.95);
+      padding: 8px 14px; border-radius: 99px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1); transition: all 0.15s;
+    }
+    .ctrl-btn:hover { transform: translateY(-2px); background: #fff; }
+
+    .fab-wish {
+      position: absolute; bottom: 24px; right: 22px; z-index: 20;
+      background: linear-gradient(135deg, #22c55e, #15803d); color: #fff;
+      border: 3px solid #fef08a; padding: 13px 22px; border-radius: 99px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 10px 24px rgba(21, 128, 61, 0.4); transition: transform 0.15s;
+    }
+    .fab-wish:hover { transform: scale(1.06); }
+
+    .bottom-tip {
+      position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 10;
+      background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(8px);
+      color: #334155; padding: 7px 16px; border-radius: 99px; font-size: 12px; font-weight: 600;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08); pointer-events: none; white-space: nowrap;
+    }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center;
+      z-index: 100; padding: 16px;
+    }
+    .modal-backdrop.active { display: flex; }
+    .modal {
+      background: #fff; width: 100%; max-width: 400px; border-radius: 24px;
+      padding: 24px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25); color: #1e293b;
+    }
+    .modal h2 { font-size: 18px; color: #166534; margin-bottom: 4px; }
+    .modal p.sub { font-size: 12.5px; color: #64748b; margin-bottom: 14px; }
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 13px; font-weight: 700; color: #334155; margin-bottom: 6px; }
+    .form-group input, .form-group textarea {
+      width: 100%; padding: 10px 12px; border: 2px solid #e2e8f0; border-radius: 12px;
+      font-size: 14px; font-family: inherit;
+    }
+    .form-group input:focus, .form-group textarea:focus { outline: none; border-color: #22c55e; }
+    .form-group textarea { resize: vertical; min-height: 76px; }
+
+    .ornament-selector { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .ornament-opt {
+      border: 2px solid #e2e8f0; border-radius: 14px; padding: 8px 4px;
+      text-align: center; cursor: pointer; transition: all 0.15s;
+    }
+    .ornament-opt.selected { border-color: #22c55e; background: #f0fdf4; transform: scale(1.04); }
+    .ornament-opt span { display: block; font-size: 22px; }
+    .ornament-opt small { font-size: 11px; font-weight: 700; color: #334155; }
+
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+    .btn { padding: 10px 18px; border-radius: 99px; border: none; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+    .btn-cancel { background: #e2e8f0; color: #334155; }
+    .btn-submit { background: #16a34a; color: #fff; }
+    .btn-submit:disabled { background: #94a3b8; cursor: not-allowed; }
+
+    .wish-card {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(255, 255, 255, 0.96); padding: 22px 24px; border-radius: 22px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.22); max-width: 300px; width: 90%;
+      z-index: 90; display: none; text-align: center; border: 3px solid #fef08a;
+    }
+    .wish-card.active { display: block; }
+    .wish-card .emoji { font-size: 36px; margin-bottom: 6px; }
+    .wish-card .name { font-size: 15px; font-weight: 700; color: #166534; margin-bottom: 8px; }
+    .wish-card .text { font-size: 14px; color: #334155; line-height: 1.5; margin-bottom: 10px; }
+    .wish-card .meta { font-size: 11px; color: #64748b; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+
+  <div id="canvas-container"></div>
+
+  <div class="header-panel">
+    <h1>🐰 田尾怡心園 數位許願公園</h1>
+    <p>點擊聖誕樹掛上祝福吧！大家對田尾的新願景、新希望也一起告訴我們，讓我們點亮 <span class="highlight">花鄉田尾</span></p>
+    <div class="stats" id="wishCountText">願望資料讀取中...</div>
+  </div>
+
+  <div class="controls-panel">
+    <button class="ctrl-btn" id="zoomSignBtn">🐰 看入口招牌</button>
+    <button class="ctrl-btn" id="zoomTreeBtn">🎄 拉近看聖誕樹</button>
+    <button class="ctrl-btn" id="toggleModeBtn">🌙 夜晚點燈</button>
+    <button class="ctrl-btn" id="resetCamBtn">🔄 全景視角</button>
+  </div>
+
+  <div class="bottom-tip">👆 點擊「聖誕樹」掛飾品 · 點擊「樹上飾品」看願望</div>
+  <button class="fab-wish" id="openWishBtn">✨ 我要許願</button>
+
+  <div class="modal-backdrop" id="wishModal">
+    <div class="modal">
+      <h2>✨ 在怡心園許個暖心願望</h2>
+      <p class="sub">大家對田尾的新願景、新希望也一起告訴我們，讓我們點亮 花鄉田尾</p>
+      <form id="wishForm">
+        <div class="form-group">
+          <label for="nickname">你的暱稱 *</label>
+          <input type="text" id="nickname" maxlength="15" placeholder="例如：田尾小花農" required />
+        </div>
+        <div class="form-group">
+          <label for="wishText">你的願望 *（限 60 字）</label>
+          <textarea id="wishText" maxlength="60" placeholder="希望大家都平安健康、田尾花開富貴..." required></textarea>
+        </div>
+        <div class="form-group">
+          <label>選擇要掛上的 3D 飾品</label>
+          <div class="ornament-selector">
+            <div class="ornament-opt selected" data-type="red_ball"><span>🔴</span><small>紅寶石球</small></div>
+            <div class="ornament-opt" data-type="gold_ball"><span>🟡</span><small>暖金光球</small></div>
+            <div class="ornament-opt" data-type="star"><span>⭐</span><small>許願星星</small></div>
+            <div class="ornament-opt" data-type="gift"><span>🎁</span><small>迷你禮物</small></div>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-cancel" id="cancelBtn">取消</button>
+          <button type="submit" class="btn btn-submit">掛上飾品</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="wish-card" id="wishCard">
+    <div class="emoji" id="wcEmoji">🎄</div>
+    <div class="name" id="wcName">暱稱</div>
+    <div class="text" id="wcText">「願望內容」</div>
+    <div class="meta" id="wcMeta">時間</div>
+    <button class="btn btn-cancel" id="closeWishCardBtn">關閉</button>
+  </div>
+
+  <script>
+    // 已串接您的 Google Apps Script 部署網址
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbzVjLVnxKkxcZ52yu8G9NA9tKBnecnVNQx7a21Gr3mU2Ks4aKgp0dzNiYagZeBdvZ3rCA/exec";
+    let isNight = false;
+
+    const container = document.getElementById("canvas-container");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcffafe);
+    scene.fog = new THREE.FogExp2(0xcffafe, 0.0042);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 450);
+    camera.position.set(28, 22, 54);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 2.5, 2);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI / 2 - 0.03;
+    controls.minDistance = 8;
+    controls.maxDistance = 120;
+    controls.update();
+
+    // --- 光照 ---
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.82);
+    scene.add(ambientLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 0.96);
+    sunLight.position.set(32, 52, 30);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    const d = 52;
+    sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.camera.far = 160;
+    scene.add(sunLight);
+
+    const treeGlowLight = new THREE.PointLight(0xfbbf24, 0.4, 24);
+    treeGlowLight.position.set(0, 6.5, 0);
+    scene.add(treeGlowLight);
+
+    // --- 通用材質 ---
+    const yellowPipeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.1 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.5 });
+    const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x9a633e, roughness: 0.8 });
+    const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+
+    // --- 1. 浮島底座與草皮 ---
+    const lowerRock = new THREE.Mesh(
+      new THREE.CylinderGeometry(35.0, 26.0, 5.0, 48),
+      new THREE.MeshStandardMaterial({ color: 0x9a6b54, roughness: 0.95 })
+    );
+    lowerRock.position.y = -5.6;
+    scene.add(lowerRock);
+
+    const soilBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(39.0, 35.0, 3.2, 64),
+      new THREE.MeshStandardMaterial({ color: 0xb4846c, roughness: 0.9 })
+    );
+    soilBase.position.y = -2.2;
+    scene.add(soilBase);
+
+    const grassTop = new THREE.Mesh(
+      new THREE.CylinderGeometry(39.8, 39.2, 1.3, 64),
+      new THREE.MeshStandardMaterial({ color: 0x6ac44d, roughness: 0.85 })
+    );
+    grassTop.position.y = -0.5;
+    grassTop.receiveShadow = true;
+    scene.add(grassTop);
+
+    const brickPathMat = new THREE.MeshStandardMaterial({ color: 0xc97d72, roughness: 0.88, side: THREE.DoubleSide });
+    const mainRing = new THREE.Mesh(new THREE.RingGeometry(12.8, 17.6, 64), brickPathMat);
+    mainRing.rotation.x = -Math.PI / 2; mainRing.position.y = 0.17; mainRing.receiveShadow = true;
+    scene.add(mainRing);
+
+    const centerPad = new THREE.Mesh(
+      new THREE.CylinderGeometry(9.2, 9.4, 0.18, 48),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 })
+    );
+    centerPad.position.y = 0.14; centerPad.receiveShadow = true;
+    scene.add(centerPad);
+
+    const innerRing = new THREE.Mesh(new THREE.RingGeometry(6.2, 7.6, 48), new THREE.MeshStandardMaterial({ color: 0xec7870, side: THREE.DoubleSide }));
+    innerRing.rotation.x = -Math.PI / 2; innerRing.position.y = 0.24;
+    scene.add(innerRing);
+
+    const frontPath = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.12, 22), brickPathMat);
+    frontPath.position.set(0, 0.16, 22); frontPath.receiveShadow = true; scene.add(frontPath);
+
+    // --- 2. 入口「田尾怡心園」立體字 ＋ 抱花白兔公仔 ---
+    const blueEntryPad = new THREE.Mesh(
+      new THREE.BoxGeometry(24, 0.22, 6.2),
+      new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.7 })
+    );
+    blueEntryPad.position.set(0, 0.15, 29.5); blueEntryPad.receiveShadow = true;
+    scene.add(blueEntryPad);
+
+    function createWordBlock(char, isHeart = false) {
+      const c = document.createElement("canvas");
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#f97316"; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(18, 18, 220, 220);
+      ctx.fillStyle = "#f8fafc"; ctx.strokeStyle = "#f97316"; ctx.lineWidth = 10;
+      ctx.font = "bold 168px 'Noto Sans TC', 'Microsoft JhengHei', sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(char, 128, 134); ctx.strokeText(char, 128, 134);
+      if (isHeart) { ctx.fillStyle = "#dc2626"; ctx.font = "bold 72px sans-serif"; ctx.fillText("❤", 128, 108); }
+      const tex = new THREE.CanvasTexture(c);
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 2.8, 0.7),
+        [orangeMat, orangeMat, orangeMat, orangeMat, new THREE.MeshBasicMaterial({ map: tex }), new THREE.MeshBasicMaterial({ map: tex })]
+      );
+      box.castShadow = true;
+      return box;
+    }
+    ["田", "尾", "怡", "心", "園"].forEach((ch, idx) => {
+      const block = createWordBlock(ch, ch === "心");
+      block.position.set((idx - 1.5) * 3.4, 1.65, 29.8);
+      scene.add(block);
+    });
+
+    function createCuteRabbit(holdingFlower = true) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.SphereGeometry(1.15, 16, 16), whiteMat);
+      body.scale.set(1.0, 1.15, 0.92); body.position.y = 1.25; body.castShadow = true; g.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 16), whiteMat);
+      head.position.set(0, 2.55, 0.1); head.castShadow = true; g.add(head);
+      [-0.52, 0.52].forEach(fx => {
+        const foot = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), whiteMat);
+        foot.scale.set(1, 0.65, 1.3); foot.position.set(fx, 0.28, 0.35); g.add(foot);
+      });
+      [-0.4, 0.4].forEach((ex, i) => {
+        const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 2.1, 10), whiteMat);
+        ear.scale.z = 0.45; ear.position.set(ex, 4.05, -0.05); ear.rotation.z = i === 0 ? 0.18 : -0.18; ear.castShadow = true; g.add(ear);
+        const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 1.55, 8), pinkMat);
+        inner.scale.z = 0.3; inner.position.set(ex, 4.0, 0.08); inner.rotation.z = i === 0 ? 0.18 : -0.18; g.add(inner);
+      });
+      const tail = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 10), pinkMat);
+      tail.position.set(0, 0.9, -1.05); g.add(tail);
+      [-0.3, 0.3].forEach(ex => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), new THREE.MeshBasicMaterial({ color: 0x1e293b }));
+        eye.position.set(ex, 2.62, 0.96); g.add(eye);
+      });
+      if (holdingFlower) {
+        const flowerGroup = new THREE.Group();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const petal = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), redMat);
+          petal.position.set(Math.cos(a) * 0.38, Math.sin(a) * 0.38, 0); flowerGroup.add(petal);
+        }
+        flowerGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshStandardMaterial({ color: 0xfef08a })));
+        flowerGroup.position.set(1.28, 1.85, 0.55); g.add(flowerGroup);
+      }
+      return g;
+    }
+
+    const entryRabbit = createCuteRabbit(true);
+    entryRabbit.position.set(-8.6, 0.25, 29.8); scene.add(entryRabbit);
+
+    const lawnRabbit = createCuteRabbit(false);
+    lawnRabbit.scale.setScalar(0.85); lawnRabbit.position.set(-14.5, 0.15, 19.5); lawnRabbit.rotation.y = 0.8; scene.add(lawnRabbit);
+    const redBall = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 16), redMat);
+    redBall.position.set(-12.2, 1.05, 19.2); redBall.castShadow = true; scene.add(redBall);
+
+    // --- 3. 黃色圓弧高架環形長椅廊架 ---
+    const yellowFrameGroup = new THREE.Group();
+    const arcRadius = 21.5;
+    const blueArcPad = new THREE.Mesh(
+      new THREE.RingGeometry(arcRadius - 2.4, arcRadius + 2.4, 48, 1, Math.PI * 0.65, Math.PI * 0.72),
+      new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.8, side: THREE.DoubleSide })
+    );
+    blueArcPad.rotation.x = -Math.PI / 2; blueArcPad.position.y = 0.18; yellowFrameGroup.add(blueArcPad);
+
+    const topArcCurve = new THREE.CatmullRomCurve3(
+      Array.from({ length: 24 }, (_, i) => {
+        const a = Math.PI * 0.65 + (i / 23) * Math.PI * 0.72;
+        return new THREE.Vector3(Math.cos(a) * arcRadius, 4.6, -Math.sin(a) * arcRadius);
+      })
+    );
+    const topPipe = new THREE.Mesh(new THREE.TubeGeometry(topArcCurve, 40, 0.24, 10, false), yellowPipeMat);
+    topPipe.castShadow = true; yellowFrameGroup.add(topPipe);
+
+    for (let i = 0; i <= 7; i++) {
+      const a = Math.PI * 0.65 + (i / 7) * Math.PI * 0.72;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 4.6, 10), yellowPipeMat);
+      col.position.set(Math.cos(a) * arcRadius, 2.3, -Math.sin(a) * arcRadius); col.castShadow = true; yellowFrameGroup.add(col);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI * 0.68 + (i / 6) * Math.PI * 0.66;
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.22, 1.0), woodMat);
+      bench.position.set(Math.cos(a) * arcRadius, 0.85, -Math.sin(a) * arcRadius);
+      bench.lookAt(0, 0.85, 0); bench.castShadow = true; yellowFrameGroup.add(bench);
+    }
+    scene.add(yellowFrameGroup);
+
+    // --- 4. 紅白雙層旋轉攀爬網（轉轉塔） ---
+    const spinnerBasePad = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 5.9, 0.18, 32), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 }));
+    spinnerBasePad.position.set(-18.5, 0.15, 2.5); scene.add(spinnerBasePad);
+    const spinnerRedPad = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.4, 0.2, 32), new THREE.MeshStandardMaterial({ color: 0xec7870, roughness: 0.8 }));
+    spinnerRedPad.position.set(-18.5, 0.17, 2.5); scene.add(spinnerRedPad);
+
+    const netTower = new THREE.Group();
+    netTower.position.set(-18.5, 0.25, 2.5);
+    const towerPole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 5.8, 10), whiteMat);
+    towerPole.position.y = 2.9; towerPole.castShadow = true; netTower.add(towerPole);
+    const towerDisk = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.4, 0.25, 24), new THREE.MeshStandardMaterial({ color: 0xec7870 }));
+    towerDisk.position.y = 0.65; towerDisk.castShadow = true; netTower.add(towerDisk);
+    const midRail = new THREE.Mesh(new THREE.TorusGeometry(3.05, 0.12, 8, 28), whiteMat);
+    midRail.rotation.x = Math.PI / 2; midRail.position.y = 2.4; netTower.add(midRail);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(Math.cos(a) * 2.55, 0.72, Math.sin(a) * 2.55),
+        new THREE.Vector3(Math.cos(a) * 3.05, 2.4, Math.sin(a) * 3.05),
+        new THREE.Vector3(0, 5.65, 0)
+      ]);
+      netTower.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.045, 5, false), redMat));
+    }
+    scene.add(netTower);
+
+    // --- 5. 草皮小山丘＋三道白色磨石子溜滑梯 ---
+    const hillGroup = new THREE.Group();
+    hillGroup.position.set(17.5, 0.1, -6.5); hillGroup.rotation.y = -0.6;
+    const hillMesh = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 9.5, 4.6, 28), new THREE.MeshStandardMaterial({ color: 0x65c146, roughness: 0.85 }));
+    hillMesh.position.y = 2.3; hillMesh.castShadow = true; hillMesh.receiveShadow = true; hillGroup.add(hillMesh);
+    [-2.1, 0, 2.1].forEach(sx => {
+      const slide = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 8.2), whiteMat);
+      slide.position.set(sx, 2.15, 6.4); slide.rotation.x = 0.56; slide.castShadow = true; hillGroup.add(slide);
+    });
+    scene.add(hillGroup);
+
+    // --- 6. 獨立橘色圓弧雙向攀爬網架 ---
+    const orangeClimber = new THREE.Group();
+    orangeClimber.position.set(6.5, 0.15, -23.0);
+    const climberPad = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.8, 0.18, 28), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.85 }));
+    orangeClimber.add(climberPad);
+    for (let i = 0; i < 2; i++) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(4.3, 0.22, 10, 28, Math.PI), orangeMat);
+      arch.rotation.y = i === 0 ? 0 : Math.PI / 2; arch.castShadow = true; orangeClimber.add(arch);
+    }
+    for (let i = -2; i <= 2; i++) {
+      const hRope = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 6.4, 6), whiteMat);
+      hRope.rotation.z = Math.PI / 2; hRope.position.set(0, 1.4 + (i + 2) * 0.65, i * 0.35);
+      orangeClimber.add(hRope);
+    }
+    scene.add(orangeClimber);
+
+    // --- 7. 橘紅色三角帆布遮陽棚休憩區 ---
+    const shadeGroup = new THREE.Group();
+    shadeGroup.position.set(-10.5, 0.15, -21.5);
+    const sMat = new THREE.MeshStandardMaterial({ color: 0xea580c, side: THREE.DoubleSide, roughness: 0.7 });
+    const sailGeo = new THREE.BufferGeometry();
+    sailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
+      -4.5, 4.6, -2.5,   4.5, 5.0, -2.0,   0.0, 4.1, 4.8
+    ]), 3));
+    sailGeo.computeVertexNormals();
+    const sail = new THREE.Mesh(sailGeo, sMat); sail.castShadow = true; shadeGroup.add(sail);
+    [[-4.5, -2.5, 4.6], [4.5, -2.0, 5.0], [0, 4.8, 4.1]].forEach(([px, pz, h]) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, h, 8), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+      pole.position.set(px, h / 2, pz); pole.castShadow = true; shadeGroup.add(pole);
+    });
+    const shadeBench = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.25, 1.1), woodMat);
+    shadeBench.position.set(0, 0.75, -0.5); shadeBench.castShadow = true; shadeGroup.add(shadeBench);
+    scene.add(shadeGroup);
+
+    // --- 8. 黃紅同心圓旋轉飛碟盤 ---
+    const saucerPad = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.3, 0.18, 28), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.85 }));
+    saucerPad.position.set(18.5, 0.16, 12.0); scene.add(saucerPad);
+    const saucerInner = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.2, 24), new THREE.MeshStandardMaterial({ color: 0xec7870, roughness: 0.8 }));
+    saucerInner.position.set(18.5, 0.18, 12.0); scene.add(saucerInner);
+
+    const saucerSpin = new THREE.Group();
+    saucerSpin.position.set(18.5, 0.25, 12.0);
+    const sPole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.3, 8), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+    sPole.position.y = 0.65; saucerSpin.add(sPole);
+    const sDisk = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 1.9, 0.35, 24), new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4 }));
+    sDisk.position.y = 1.25; sDisk.castShadow = true; saucerSpin.add(sDisk);
+    scene.add(saucerSpin);
+
+    // --- 9. 周圍茂密喬木群 ---
+    function addCuteTree(x, z, scale = 1, tint = 0x4ade80) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 2.2, 10), woodMat);
+      trunk.position.y = 1.1; trunk.castShadow = true; g.add(trunk);
+      const leafMat = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.72 });
+      [[0, 3.0, 0, 1.35], [-0.85, 2.5, 0.45, 0.95], [0.85, 2.55, -0.35, 0.98]].forEach(([px, py, pz, r]) => {
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), leafMat);
+        puff.position.set(px, py, pz); puff.castShadow = true; g.add(puff);
+      });
+      g.position.set(x, 0.1, z); g.scale.setScalar(scale); scene.add(g);
+    }
+    [
+      [-26, -12, 1.35, 0x4ade80], [-28, 12, 1.25, 0x22c55e],
+      [-20, 26, 1.3, 0x86efac], [18, 26, 1.25, 0x4ade80],
+      [29, 4, 1.3, 0x22c55e], [28, -16, 1.4, 0x4ade80],
+      [-22, -26, 1.25, 0x4ade80], [16, -29, 1.35, 0x22c55e],
+      [24, 21, 1.15, 0x86efac], [-30, -2, 1.15, 0x4ade80]
+    ].forEach(([x, z, s, c]) => addCuteTree(x, z, s, c));
+
+    // --- 公園暖黃路燈 (6 盞) ---
+    const lampLights = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      const lx = Math.cos(a) * 11.2, lz = Math.sin(a) * 11.2;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 4.4, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      pole.position.set(lx, 2.2, lz); pole.castShadow = true; scene.add(pole);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 12), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.9 }));
+      bulb.position.set(lx, 4.55, lz); scene.add(bulb);
+      const pt = new THREE.PointLight(0xfbbf24, 0.15, 14);
+      pt.position.set(lx, 4.35, lz); scene.add(pt); lampLights.push(pt);
+    }
+
+    // --- 10. 中央主廣場：精緻 7 層許願聖誕樹 ---
+    const clickableTreeParts = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const fence = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.85, 6), woodMat);
+      fence.position.set(Math.cos(a) * 4.5, 0.55, Math.sin(a) * 4.5); fence.castShadow = true; scene.add(fence);
+    }
+    const treeTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.88, 2.2, 12), darkWoodMat);
+    treeTrunk.position.y = 1.2; treeTrunk.castShadow = true; scene.add(treeTrunk);
+
+    [
+      { r: 4.1, h: 2.3, y: 2.5, c: 0x14532d }, { r: 3.65, h: 2.2, y: 3.65, c: 0x166534 },
+      { r: 3.15, h: 2.1, y: 4.8, c: 0x15803d }, { r: 2.65, h: 2.0, y: 5.9, c: 0x16a34a },
+      { r: 2.1, h: 1.9, y: 6.95, c: 0x15803d }, { r: 1.55, h: 1.75, y: 7.9, c: 0x16a34a },
+      { r: 0.95, h: 1.55, y: 8.75, c: 0x22c55e }
+    ].forEach((l, idx) => {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(l.r, l.h, 16), new THREE.MeshStandardMaterial({ color: l.c, roughness: 0.72 }));
+      cone.position.y = l.y; cone.rotation.y = idx * 0.25; cone.castShadow = true; cone.receiveShadow = true;
+      scene.add(cone); clickableTreeParts.push(cone);
+    });
+
+    const spiralPts = [], bulbColors = [0xfef08a, 0xfb7185, 0x60a5fa, 0x4ade80], stringBulbs = [];
+    for (let i = 0; i <= 110; i++) {
+      const t = i / 110, y = 1.7 + t * 7.4, radius = (1 - t * 0.87) * 4.08, angle = t * Math.PI * 11;
+      const px = Math.cos(angle) * radius, pz = Math.sin(angle) * radius;
+      spiralPts.push(new THREE.Vector3(px, y, pz));
+      if (i % 3 === 0) {
+        const col = bulbColors[(i / 3) % bulbColors.length];
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.0 }));
+        b.position.set(px, y, pz); scene.add(b); stringBulbs.push(b);
+      }
+    }
+    scene.add(new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(spiralPts), 130, 0.045, 6, false),
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.65 })
+    ));
+
+    const starShape = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 0.88 : 0.4, a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    starShape.closePath();
+    const starGeo = new THREE.ExtrudeGeometry(starShape, { depth: 0.25, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05 });
+    starGeo.center();
+    const topStar = new THREE.Mesh(starGeo, new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 1.1 }));
+    topStar.position.y = 10.1; scene.add(topStar);
+
+    function addGiftBox(x, z, s, boxColor, ribbonColor) {
+      const g = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.85, s), new THREE.MeshStandardMaterial({ color: boxColor, roughness: 0.4 }));
+      box.position.y = s * 0.425; box.castShadow = true; g.add(box);
+      const rMat = new THREE.MeshStandardMaterial({ color: ribbonColor, roughness: 0.3 });
+      const r1 = new THREE.Mesh(new THREE.BoxGeometry(s + 0.06, s * 0.87, s * 0.18), rMat); r1.position.y = s * 0.425; g.add(r1);
+      const r2 = new THREE.Mesh(new THREE.BoxGeometry(s * 0.18, s * 0.87, s + 0.06), rMat); r2.position.y = s * 0.425; g.add(r2);
+      g.position.set(x, 0.24, z); g.rotation.y = Math.random(); scene.add(g);
+    }
+    addGiftBox(2.2, 2.0, 1.05, 0xf43f5e, 0xfef08a);
+    addGiftBox(-2.1, 2.2, 0.9, 0x3b82f6, 0xffffff);
+    addGiftBox(1.1, -2.5, 1.1, 0xfbbf24, 0xef4444);
+
+    // --- 11. 精緻化人物與散步小狗 ---
+    const walkers = [];
+    function createDetailedPerson(shirtColor, pantsColor, hairColor, hatColor = null, hasStroller = false, hasBike = false) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.95, 12), new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.6 }));
+      body.position.y = 1.05; body.castShadow = true; g.add(body);
+      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.09, 8, 16), new THREE.MeshStandardMaterial({ color: 0xfef08a }));
+      scarf.rotation.x = Math.PI / 2; scarf.position.y = 1.5; g.add(scarf);
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.46, 0.22), new THREE.MeshStandardMaterial({ color: 0x92400e }));
+      bag.position.set(0, 1.12, -0.34); g.add(bag);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 14), new THREE.MeshStandardMaterial({ color: 0xffedd5, roughness: 0.5 }));
+      head.position.y = 1.88; head.castShadow = true; g.add(head);
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.4, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshStandardMaterial({ color: hairColor }));
+      hair.position.set(0, 1.92, -0.02); g.add(hair);
+      if (hatColor) {
+        const hat = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.55, 10), new THREE.MeshStandardMaterial({ color: hatColor }));
+        hat.position.set(0, 2.38, -0.04); hat.rotation.x = -0.2; g.add(hat);
+        const pom = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), whiteMat);
+        pom.position.set(0, 2.62, -0.14); g.add(pom);
+      }
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+      const blushMat = new THREE.MeshBasicMaterial({ color: 0xfb7185 });
+      [-0.13, 0.13].forEach(ex => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), eyeMat);
+        eye.position.set(ex, 1.88, 0.34); g.add(eye);
+        const blush = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), blushMat);
+        blush.position.set(ex * 1.45, 1.79, 0.31); g.add(blush);
+      });
+
+      const handMat = new THREE.MeshStandardMaterial({ color: 0xffedd5 });
+      const armGeo = new THREE.CylinderGeometry(0.09, 0.08, 0.58, 8);
+      const armL = new THREE.Group();
+      const aL = new THREE.Mesh(armGeo, new THREE.MeshStandardMaterial({ color: shirtColor })); aL.position.y = -0.22; armL.add(aL);
+      const hL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), handMat); hL.position.y = -0.52; armL.add(hL);
+      armL.position.set(-0.42, 1.38, 0); g.add(armL);
+
+      const armR = new THREE.Group();
+      const aR = new THREE.Mesh(armGeo, new THREE.MeshStandardMaterial({ color: shirtColor })); aR.position.y = -0.22; armR.add(aR);
+      const hR = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), handMat); hR.position.y = -0.52; armR.add(hR);
+      armR.position.set(0.42, 1.38, 0); g.add(armR);
+
+      const legGeo = new THREE.CylinderGeometry(0.11, 0.1, 0.55, 8);
+      const legMat = new THREE.MeshStandardMaterial({ color: pantsColor });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+      const legL = new THREE.Group();
+      const lMesh = new THREE.Mesh(legGeo, legMat); lMesh.position.y = -0.25; legL.add(lMesh);
+      const sL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.28), shoeMat); sL.position.set(0, -0.52, 0.06); legL.add(sL);
+      legL.position.set(-0.15, 0.6, 0); g.add(legL);
+
+      const legR = new THREE.Group();
+      const rMesh = new THREE.Mesh(legGeo, legMat); rMesh.position.y = -0.25; legR.add(rMesh);
+      const sR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.28), shoeMat); sR.position.set(0, -0.52, 0.06); legR.add(sR);
+      legR.position.set(0.15, 0.6, 0); g.add(legR);
+
+      if (hasStroller) {
+        const stroller = new THREE.Group();
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.55, 0.95), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        seat.position.set(0, 0.68, 0.95); seat.castShadow = true; stroller.add(seat);
+        const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+        canopy.position.set(0, 0.95, 0.85); stroller.add(canopy);
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.08), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+        handle.position.set(0, 1.15, 0.45); stroller.add(handle);
+        [[-0.36, 0.62], [0.36, 0.62], [-0.36, 1.28], [0.36, 1.28]].forEach(([wx, wz]) => {
+          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+          w.rotation.z = Math.PI / 2; w.position.set(wx, 0.18, wz); stroller.add(w);
+        });
+        g.add(stroller);
+      }
+
+      if (hasBike) {
+        const bike = new THREE.Group();
+        [-0.7, 0.7].forEach(wz => {
+          const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.06, 8, 18), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+          wheel.rotation.y = Math.PI / 2; wheel.position.set(0, 0.45, wz); bike.add(wheel);
+        });
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 1.4), new THREE.MeshStandardMaterial({ color: 0x0ea5e9 }));
+        frame.position.set(0, 0.78, 0); bike.add(frame);
+        g.add(bike);
+      }
+
+      g.userData.legs = [legL, legR]; g.userData.arms = [armL, armR];
+      scene.add(g); return g;
+    }
+
+    function createCuteDog(coatColor, bellyColor = 0xffffff) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: coatColor, roughness: 0.7 });
+      const bMat = new THREE.MeshStandardMaterial({ color: bellyColor, roughness: 0.7 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.88), mat); body.position.y = 0.52; body.castShadow = true; g.add(body);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 6, 12), redMat); collar.position.set(0, 0.62, 0.38); g.add(collar);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.44), mat); head.position.set(0, 0.78, 0.5); head.castShadow = true; g.add(head);
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.18), bMat); snout.position.set(0, 0.7, 0.74); g.add(snout);
+      [-0.15, 0.15].forEach(ex => { const ear = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 6), mat); ear.position.set(ex, 1.06, 0.46); g.add(ear); });
+      const legs = [];
+      [[-0.16, 0.26], [0.16, 0.26], [-0.16, -0.26], [0.16, -0.26]].forEach(([lx, lz]) => {
+        const l = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.36, 6), bMat);
+        l.position.set(lx, 0.22, lz); g.add(l); legs.push(l);
+      });
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.38, 6), mat);
+      tail.position.set(0, 0.76, -0.48); tail.rotation.x = -0.7; g.add(tail);
+      g.userData.legs = legs; g.userData.tail = tail;
+      scene.add(g); return g;
+    }
+
+    [
+      { color: 0xef4444, pants: 0x1e3a8a, hair: 0x292524, hat: 0xdc2626, stroller: false, bike: false, radius: 14.5, angle: 0.3, speed: 0.16, dir: 1 },
+      { color: 0x3b82f6, pants: 0x334155, hair: 0x451a03, hat: null, stroller: true, bike: false, radius: 15.8, angle: 1.9, speed: 0.12, dir: -1 },
+      { color: 0xf59e0b, pants: 0x475569, hair: 0x1c1917, hat: 0xfef08a, stroller: false, bike: true, radius: 14.8, angle: 3.3, speed: 0.21, dir: 1 },
+      { color: 0xec4899, pants: 0x1e293b, hair: 0x78350f, hat: 0xf472b6, stroller: false, bike: false, radius: 16.0, angle: 4.8, speed: 0.12, dir: 1 },
+      { color: 0x8b5cf6, pants: 0x1e3a8a, hair: 0x451a03, hat: 0xa78bfa, stroller: false, bike: false, radius: 10.2, angle: 0.8, speed: 0.18, dir: 1 }
+    ].forEach(s => walkers.push({ kind: "person", mesh: createDetailedPerson(s.color, s.pants, s.hair, s.hat, s.stroller, s.bike), ...s }));
+
+    [
+      { color: 0xd97706, belly: 0xfef3c7, radius: 14.5, angle: 0.44, speed: 0.16, dir: 1 },
+      { color: 0xf8fafc, belly: 0xf1f5f9, radius: 10.2, angle: 0.96, speed: 0.18, dir: 1 },
+      { color: 0x92400e, belly: 0xd6d3d1, radius: 16.2, angle: 3.6, speed: 0.2, dir: -1 }
+    ].forEach(s => walkers.push({ kind: "dog", mesh: createCuteDog(s.color, s.belly), ...s }));
+
+    // --- 飄雪粒子 ---
+    const snowCount = 520, snowGeo = new THREE.BufferGeometry(), snowPos = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      snowPos[i * 3] = (Math.random() - 0.5) * 90;
+      snowPos[i * 3 + 1] = Math.random() * 34;
+      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    }
+    snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
+    scene.add(new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.24, transparent: true, opacity: 0.85 })));
+
+    // --- Google 試算表同步許願邏輯 ---
+    const ORNAMENT_EMOJI = { red_ball: "🔴", gold_ball: "🟡", star: "⭐", gift: "🎁" };
+    let wishes = [];
+    let ornamentMeshes = [];
+
+    function createOrnamentMesh(type) {
+      if (type === "red_ball") return new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 14), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xb91c1c, emissiveIntensity: 0.5, roughness: 0.25 }));
+      if (type === "gold_ball") return new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 14), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.6, roughness: 0.2 }));
+      if (type === "star") return new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.8 }));
+      return new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x1d4ed8, emissiveIntensity: 0.4 }));
+    }
+
+    function renderAllOrnaments() {
+      ornamentMeshes.forEach(m => scene.remove(m));
+      ornamentMeshes = [];
+      wishes.forEach(w => {
+        const mesh = createOrnamentMesh(w.type);
+        mesh.position.set(w.x, w.y, w.z);
+        mesh.userData = w;
+        scene.add(mesh);
+        ornamentMeshes.push(mesh);
+      });
+      document.getElementById("wishCountText").textContent = `目前已掛上 ${wishes.length} 顆許願飾品`;
+    }
+
+    async function fetchWishesFromSheet() {
+      try {
+        const res = await fetch(GAS_URL);
+        const data = await res.json();
+        if (data.ok && Array.isArray(data.wishes)) {
+          wishes = data.wishes;
+          renderAllOrnaments();
+        } else {
+          document.getElementById("wishCountText").textContent = "目前已掛上 0 顆許願飾品";
+        }
+      } catch (err) {
+        console.error("讀取願望失敗：", err);
+        document.getElementById("wishCountText").textContent = "連線讀取失敗，請重新整理";
+      }
+    }
+
+    // 頁面開啟即從試算表同步
+    fetchWishesFromSheet();
+
+    const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 }, pendingPoint = null, selectedType = "red_ball";
+
+    renderer.domElement.addEventListener("pointerdown", e => { pointerDownPos = { x: e.clientX, y: e.clientY }; });
+    renderer.domElement.addEventListener("pointerup", e => {
+      if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) return;
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const hitOrnaments = raycaster.intersectObjects(ornamentMeshes);
+      if (hitOrnaments.length > 0) {
+        const w = hitOrnaments[0].object.userData;
+        document.getElementById("wcEmoji").textContent = ORNAMENT_EMOJI[w.type] || "🎄";
+        document.getElementById("wcName").textContent = w.nickname;
+        document.getElementById("wcText").textContent = `「${w.wish}」`;
+        document.getElementById("wcMeta").textContent = w.time;
+        document.getElementById("wishCard").classList.add("active");
+        return;
+      }
+
+      const hitTree = raycaster.intersectObjects(clickableTreeParts);
+      if (hitTree.length > 0) {
+        pendingPoint = hitTree[0].point.clone();
+        document.getElementById("wishModal").classList.add("active");
+        document.getElementById("nickname").focus();
+      }
+    });
+
+    document.getElementById("openWishBtn").addEventListener("click", () => {
+      const hRatio = 0.2 + Math.random() * 0.65, angle = Math.random() * Math.PI * 2;
+      const r = (1 - hRatio * 0.8) * 3.85;
+      pendingPoint = new THREE.Vector3(Math.cos(angle) * r, 2.2 + hRatio * 6.4, Math.sin(angle) * r);
+      document.getElementById("wishModal").classList.add("active");
+      document.getElementById("nickname").focus();
+    });
+
+    document.querySelectorAll(".ornament-opt").forEach(opt => {
+      opt.addEventListener("click", () => {
+        document.querySelectorAll(".ornament-opt").forEach(o => o.classList.remove("selected"));
+        opt.classList.add("selected"); selectedType = opt.dataset.type;
+      });
+    });
+
+    function closeModal() {
+      document.getElementById("wishModal").classList.remove("active");
+      document.getElementById("wishForm").reset();
+      pendingPoint = null;
+    }
+    document.getElementById("cancelBtn").addEventListener("click", closeModal);
+    document.getElementById("closeWishCardBtn").addEventListener("click", () => {
+      document.getElementById("wishCard").classList.remove("active");
+    });
+
+    document.getElementById("wishForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!pendingPoint) return;
+
+      const nickname = document.getElementById("nickname").value.trim();
+      const wish = document.getElementById("wishText").value.trim();
+      if (!nickname || !wish) return;
+
+      const submitBtn = e.target.querySelector(".btn-submit");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "送出中...";
+
+      const payload = {
+        x: pendingPoint.x,
+        y: pendingPoint.y,
+        z: pendingPoint.z,
+        nickname,
+        wish,
+        type: selectedType
+      };
+
+      try {
+        const res = await fetch(GAS_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
+        });
+        const result = await res.json();
+
+        if (result.ok) {
+          if (result.status === "approved") {
+            wishes.push({ ...payload, id: result.id, time: result.time });
+            renderAllOrnaments();
+            alert("✨ 許願成功！您的祝福已掛上怡心園聖誕樹。");
+          } else {
+            alert("您的願望已收到，將於管理員審核後顯示。");
+          }
+          closeModal();
+        } else {
+          alert("送出失敗：" + (result.error || "請稍後再試"));
+        }
+      } catch (err) {
+        alert("連線失敗，請檢查網路或 GAS 部署權限。");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "掛上飾品";
+      }
+    });
+
+    document.getElementById("zoomSignBtn").addEventListener("click", () => {
+      camera.position.set(-4, 6.5, 48); controls.target.set(0, 2.0, 29.5); controls.update();
+    });
+    document.getElementById("zoomTreeBtn").addEventListener("click", () => {
+      camera.position.set(11.5, 8.2, 13.5); controls.target.set(0, 4.8, 0); controls.update();
+    });
+    document.getElementById("resetCamBtn").addEventListener("click", () => {
+      camera.position.set(28, 22, 54); controls.target.set(0, 2.5, 2); controls.update();
+    });
+    document.getElementById("toggleModeBtn").addEventListener("click", e => {
+      isNight = !isNight;
+      if (isNight) {
+        scene.background.set(0x0f172a); scene.fog.color.set(0x0f172a);
+        ambientLight.intensity = 0.42; sunLight.intensity = 0.42;
+        treeGlowLight.intensity = 2.4; lampLights.forEach(l => l.intensity = 1.4);
+        e.target.textContent = "☀️ 暖陽白天";
+      } else {
+        scene.background.set(0xcffafe); scene.fog.color.set(0xcffafe);
+        ambientLight.intensity = 0.82; sunLight.intensity = 0.96;
+        treeGlowLight.intensity = 0.4; lampLights.forEach(l => l.intensity = 0.15);
+        e.target.textContent = "🌙 夜晚點燈";
+      }
+    });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      controls.update();
+
+      const positions = snowGeo.attributes.position.array;
+      for (let i = 0; i < snowCount; i++) {
+        positions[i * 3 + 1] -= 0.03;
+        if (positions[i * 3 + 1] < 0) positions[i * 3 + 1] = 34;
+      }
+      snowGeo.attributes.position.needsUpdate = true;
+
+      netTower.rotation.y += 0.008;
+      saucerSpin.rotation.y -= 0.012;
+
+      walkers.forEach(w => {
+        w.angle += w.speed * w.dir * 0.016;
+        w.mesh.position.set(Math.cos(w.angle) * w.radius, 0.18, Math.sin(w.angle) * w.radius);
+        const nextAngle = w.angle + 0.05 * w.dir;
+        w.mesh.lookAt(Math.cos(nextAngle) * w.radius, 0.18, Math.sin(nextAngle) * w.radius);
+        if (w.kind === "person") {
+          const swing = Math.sin(t * 7 + w.radius) * 0.45;
+          w.mesh.userData.legs[0].rotation.x = swing; w.mesh.userData.legs[1].rotation.x = -swing;
+          w.mesh.userData.arms[0].rotation.x = -swing * 0.8; w.mesh.userData.arms[1].rotation.x = swing * 0.8;
+        } else {
+          const ds = Math.sin(t * 11 + w.radius) * 0.5;
+          w.mesh.userData.legs[0].rotation.x = ds; w.mesh.userData.legs[3].rotation.x = ds;
+          w.mesh.userData.legs[1].rotation.x = -ds; w.mesh.userData.legs[2].rotation.x = -ds;
+          w.mesh.userData.tail.rotation.z = Math.sin(t * 15 + w.radius) * 0.55;
+        }
+      });
+
+      stringBulbs.forEach((b, i) => { b.material.emissiveIntensity = 0.65 + Math.sin(t * 3 + i) * 0.45; });
+      topStar.rotation.y += 0.015;
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
